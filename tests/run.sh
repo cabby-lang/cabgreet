@@ -44,6 +44,11 @@ ana:x:1001:1001:Ana:/home/ana:/bin/zsh
 nobody:x:65534:65534:Nobody:/:/usr/sbin/nologin
 P
 mkdir -p "$T/sessions" "$T/cache"
+# (a sway of its own, on PATH: what greetd would start, run below as it would)
+mkdir -p "$T/bin" "$T/home"
+printf '#!/bin/sh\necho "sway here: $*"\n' >"$T/bin/sway"
+chmod +x "$T/bin/sway"
+export PATH="$T/bin:$PATH"
 printf '[Desktop Entry]\nName=Cabpatch\nExec=cabpatch\nType=Application\n' >"$T/sessions/cabpatch.desktop"
 printf '[Desktop Entry]\nName=Sway\nExec=sway --unsupported-gpu\nType=Application\n' >"$T/sessions/sway.desktop"
 python3 "$HERE/fake_greetd.py" "$T/greetd.sock" "$T/greetd.log" &
@@ -73,11 +78,18 @@ echo "ok   the people, narrowed by typing; Enter asks for the password; a wrong 
 : >"$T/greetd.log"
 card "text ana; press-key Return; wait 50; press-key Right; text right; wait 50; $(shot session) press-key Return; wait 200;" >/dev/null
 grep -q '^answer right' "$T/greetd.log" || fail "the right password given"
-grep -q '^start \["/bin/sh", "-c", "exec sway --unsupported-gpu"\]' "$T/greetd.log" || fail "greetd told to start Sway"
+grep -q "exec [^ ]*sway --unsupported-gpu" "$T/greetd.log" || fail "greetd told to start Sway"
 grep -q 'XDG_CURRENT_DESKTOP=sway' "$T/greetd.log" || fail "the session's desktop said"
 [ -f "$T/finished" ] || fail "Cabpatch told to end"
 grep -q "^last	ana" "$T/cache/remembered" || fail "who logged in remembered"
 grep -q "^ana	Sway" "$T/cache/remembered" || fail "their session remembered"
+grep -q "exec $T/bin/sway" "$T/greetd.log" || fail "the session's program by its whole path"
+# what greetd was told to start, started as it would: its output kept
+python3 -c 'import json,sys; l=[x for x in open(sys.argv[1]) if x.startswith("start ")][0]; print(json.JSONDecoder().raw_decode(l[6:])[0][2])' "$T/greetd.log" >"$T/session.sh"
+HOME=$T/home XDG_STATE_HOME= sh "$T/session.sh"
+grep -q "sway here: --unsupported-gpu" "$T/home/.local/state/cabgreet/session.log" || fail "the session's output kept in session.log: $(cat "$T/home/.local/state/cabgreet/session.log" 2>&1)"
+HOME=$T/home XDG_STATE_HOME= sh "$T/session.sh"
+[ -f "$T/home/.local/state/cabgreet/session.log.old" ] || fail "the session's log before kept as session.log.old"
 echo "ok   the right password, Right for Sway: started, Cabpatch told to end, and remembered"
 
 # next time: Ana chosen, Sway hers
@@ -85,7 +97,7 @@ echo "ok   the right password, Right for Sway: started, Cabpatch told to end, an
 rm -f "$T/finished"
 card "$(shot again) press-key Return; wait 50; text right; press-key Return; wait 200;" >/dev/null
 grep -q "^begin ana" "$T/greetd.log" || fail "the one last time chosen first"
-grep -q 'exec sway' "$T/greetd.log" || fail "with her session"
+grep -q 'exec [^ ]*sway' "$T/greetd.log" || fail "with her session"
 echo "ok   the next time: the one who logged in last chosen, with their session"
 
 # ---- the whole login screen, in Cabpatch with no screen
@@ -133,6 +145,6 @@ while kill -0 "$SCREEN" 2>/dev/null; do
 	n=$((n + 1))
 done
 grep -q '^begin ana' "$T/greetd.log" || { cat "$T/screen.log"; fail "typed in the login screen: Ana's login begun"; }
-grep -q '^start \["/bin/sh", "-c", "exec sway' "$T/greetd.log" || fail "typed in the login screen: greetd told to start her session"
+grep -q '^start \["/bin/sh", "-c", .*exec [^ ]*sway' "$T/greetd.log" || fail "typed in the login screen: greetd told to start her session"
 echo "ok   a login typed in the login screen: greetd told to start the session, and the login screen gone"
 echo "all passed"
