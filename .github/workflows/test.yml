@@ -1,0 +1,50 @@
+# Cabgreet built, its card tested with a stand-in for greetd, and the whole
+# login screen run in Cabpatch with no screen, on Arch.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what Cabgreet builds with
+        run: ci/install.sh
+      - name: Build Cabby
+        run: |
+          # (each of Cabby, Cabpatch and cabbar: its branch of the same name
+          # as this one, if there is one, else its main)
+          git clone --depth 1 --branch "${GITHUB_HEAD_REF:-main}" https://github.com/cabby-lang/cabby /opt/cabby ||
+            git clone --depth 1 https://github.com/cabby-lang/cabby /opt/cabby
+          make -C /opt/cabby -j"$(nproc)" cabby lib/libcabbyrt.a lib/libcabbygui.so lib/libcabbygui.a lib/gui.link \
+            lib/libcabbyprocesses.a lib/libcabbyprocesses.so lib/processes.link \
+            lib/libcabbysound.a lib/libcabbysound.so lib/sound.link
+          echo /opt/cabby >> "$GITHUB_PATH"
+      - name: Build Cabpatch and cabbar
+        run: |
+          for Repo in cabpatch cabbar; do
+            git clone --depth 1 --branch "${GITHUB_HEAD_REF:-main}" https://github.com/cabby-lang/$Repo /opt/$Repo ||
+              git clone --depth 1 https://github.com/cabby-lang/$Repo /opt/$Repo
+            PATH=/opt/cabby:$PATH make -C /opt/$Repo $Repo
+            echo /opt/$Repo >> "$GITHUB_PATH"
+          done
+      - name: Check
+        run: make check
+      - name: Build
+        run: make cabgreet
+      - name: Test (the card, and the whole login screen)
+        run: |
+          mkdir -p shots
+          tests/run.sh ./cabgreet "$PWD/shots"
+      - name: Keep the pictures it took
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cabgreet-shots
+          path: shots

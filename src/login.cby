@@ -1,0 +1,586 @@
+// login.cby -- the login card, as cabbar's launcher looks: a card to type
+// in, and under it a card for each person who can log in; Up and Down
+// choose (typing narrows them), Enter picks. Then the same card asks for
+// the password, the person's card above it and the session under it (Left
+// and Right change it); Enter logs in, Escape goes back. A wrong password
+// shakes the card.
+//
+// The people are the computer's own: /etc/passwd's, with a login shell,
+// from number 1000 up. The sessions are the desktops installed for
+// Wayland (/usr/share/wayland-sessions). Who logged in last, and with
+// which session each person did, is kept in /var/cache/cabgreet.
+
+use gui
+use files
+use directories
+use shell
+use time
+use processes
+use math
+use local look
+use local greetd
+
+struct person {
+	str Name         // the login name: "tom"
+	str Full         // the full name, as /etc/passwd's comment has it ("" if none)
+}
+
+struct session {
+	str Name         // "Cabpatch"
+	str Command      // what starts it: "cabpatch"
+}
+
+// ---- the people who can log in
+
+// /etc/passwd ($CABGREET_PASSWD: tests)
+str login.passwd_file {
+	return shell.has("CABGREET_PASSWD") ? shell.get("CABGREET_PASSWD") : "/etc/passwd"
+}
+
+// the people: numbered 1000 up (not the computer's own accounts), with a
+// shell to log in with
+list person login.people {
+	list person Out
+	if !files.exists login.passwd_file {
+		return Out
+	}
+	for Line in files.lines login.passwd_file {
+		list str F = Line.split ":"
+		if F.length < 7 {
+			continue
+		}
+		long Id = F[2].is_int ? F[2].to_int : -1
+		str Shell = F[6].trim
+		if Id < 1000 || Id >= 60000 || Shell.ends_with("nologin") || Shell.ends_with("false") || Shell.length == 0 {
+			continue
+		}
+		person P
+		P.Name = F[0].copy
+		// (the full name: the comment's first part, before any commas)
+		P.Full = F[4].split(",")[0].trim
+		Out.add P
+	}
+	return Out
+}
+
+// ---- the sessions
+
+// the folders desktops' .desktop files are in ($CABGREET_SESSIONS: tests)
+list str login.session_folders {
+	list str Out
+	if shell.has "CABGREET_SESSIONS" {
+		Out.add shell.get("CABGREET_SESSIONS")
+		return Out
+	}
+	Out.add "/usr/local/share/wayland-sessions"
+	Out.add "/usr/share/wayland-sessions"
+	return Out
+}
+
+// what each .desktop file's Exec runs, without a launcher's %u and %F
+str login.command_of const str &Exec {
+	list str Kept
+	for Word in Exec.split " " {
+		if Word.length >= 2 && Word[0] == '%' {
+			continue
+		}
+		Kept.add Word.copy
+	}
+	return Kept.join " "
+}
+
+// the desktops installed (Cabpatch first, then by name); Cabpatch alone if
+// none says it's here
+list session login.sessions {
+	list session Out
+	list str Seen
+	for Folder in login.session_folders {
+		if !directories.exists Folder {
+			continue
+		}
+		for File in directories.list Folder {
+			if !File.ends_with(".desktop") || Seen.contains(File) {
+				continue
+			}
+			Seen.add File.copy
+			session S
+			bool Hidden = false
+			bool InEntry = false
+			for Line in files.lines Folder + "/" + File {
+				if Line.starts_with "[" {
+					InEntry = Line == "[Desktop Entry]"
+				} else if InEntry {
+					if Line.starts_with("Name=") && S.Name.length == 0 {
+						S.Name = Line[5 to].trim
+					} else if Line.starts_with("Exec=") && S.Command.length == 0 {
+						str Exec = Line[5 to].trim
+						S.Command = login.command_of Exec
+					} else if Line == "Hidden=true" || Line == "NoDisplay=true" {
+						Hidden = true
+					}
+				}
+			}
+			if !Hidden && S.Name.length > 0 && S.Command.length > 0 {
+				Out.add S
+			}
+		}
+	}
+	if Out.length == 0 {
+		session S
+		S.Name = "Cabpatch"
+		S.Command = "cabpatch"
+		Out.add S
+	}
+	Out.sort_with login.session_before
+	return Out
+}
+
+bool login.session_before const session &A, const session &B {
+	bool AOurs = A.Name.lower.starts_with "cabpatch"
+	bool BOurs = B.Name.lower.starts_with "cabpatch"
+	if AOurs != BOurs {
+		return AOurs
+	}
+	return A.Name.lower < B.Name.lower
+}
+
+// ---- what's remembered: who logged in last, and each one's session
+
+// the file: "last" and a name, then a name and a session's name, a line each
+str login.remembered_file {
+	str Dir = shell.has("CABGREET_CACHE") ? shell.get("CABGREET_CACHE") : "/var/cache/cabgreet"
+	return Dir + "/remembered"
+}
+
+// what's remembered of Key ("last", or a person's name): "" if nothing
+str login.remembered const str &Key {
+	str File = login.remembered_file
+	if !files.exists File {
+		return ""
+	}
+	for Line in files.lines File {
+		list str Parts = Line.split "\t"
+		if Parts.length == 2 && Parts[0] == Key {
+			return Parts[1].copy
+		}
+	}
+	return ""
+}
+
+// Key remembered as Value (silently not, if the folder can't be written)
+void login.remember const str &Key, const str &Value {
+	str File = login.remembered_file
+	list str Kept
+	if files.exists File {
+		for Line in files.lines File {
+			if !Line.starts_with(Key + "\t") && Line.length > 0 {
+				Kept.add Line.copy
+			}
+		}
+	}
+	Kept.add Key + "\t" + Value
+	files.write File, Kept.join("\n") + "\n" else {
+		return
+	}
+}
+
+// ---- the card
+
+const double CARD_W = 380.0
+const int CHOOSING = 0       // who's logging in
+const int ASKED = 1          // greetd asks something (the password)
+const int STARTING = 2       // logged in: the session starting
+
+object login : gui.window {
+	gui.canvas C
+	greetd Greetd
+	list person People
+	list person Found        // those matching what's typed
+	list session Sessions
+	int Chosen               // in Found
+	int Session              // in Sessions
+	int Stage
+	str Typed                // what's typed: a name to find, or the password
+	str Who                  // the one picked
+	str Asking               // what greetd asks ("Password:")
+	bool Secret              // what's typed is to be hidden (a password)
+	str Said                 // a message greetd gave, or why it went wrong
+	bool SaidBad             // it's a mistake (in red)
+	long ShakeFrom           // when it began to shake (0: still)
+	str Finish               // what's run when a session's starting: Cabpatch told to end
+
+	void build {
+		set_title "cabgreet"
+		set_panel "all"
+		set_layer "top"
+		set_room 0
+		set_keyboard "always"
+		set_background "transparent"
+		C = add_canvas 0, 0
+		C.on_draw draw
+		C.on_click clicked
+		on_key keyed
+		on_text wrote
+		every time.milliseconds(30), tick
+		People = login.people
+		Sessions = login.sessions
+		Finish = shell.has("CABGREET_FINISH") ? shell.get("CABGREET_FINISH") : "cabpatch msg exit"
+		find
+		// (whoever logged in last, chosen)
+		str Last = login.remembered "last"
+		for i in Found.length {
+			if Found[i].Name == Last {
+				Chosen = (int)i
+			}
+		}
+		// (one person: straight to the password)
+		if People.length == 1 {
+			pick 0
+		}
+	}
+
+	// Found, for what's typed
+	void find {
+		Found.clear
+		Chosen = 0
+		str Look = Typed.lower
+		for P in People {
+			if Look.length == 0 || P.Name.lower.contains(Look) || P.Full.lower.contains(Look) {
+				Found.add P.copy
+			}
+		}
+	}
+
+	// the name to show for P: its full name, or its login name
+	str shown const person &P const {
+		return P.Full.length > 0 ? P.Full.copy : P.Name.copy
+	}
+
+	// the person at I in Found picked: greetd asked to begin their login
+	void pick int I {
+		if I < 0 || I >= (int)Found.length {
+			return
+		}
+		Who = Found[I].Name.copy
+		// (their session, as last time)
+		str Theirs = login.remembered Who
+		for i in Sessions.length {
+			if Sessions[i].Name == Theirs {
+				Session = (int)i
+			}
+		}
+		Typed = ""
+		Said = ""
+		heard Greetd.begin(Who)
+	}
+
+	// greetd's answer to what it was told
+	void heard json Answer {
+		str Kind = Answer["type"].str_or ""
+		if Kind == "auth_message" {
+			str Type = Answer["auth_message_type"].str_or ""
+			str Message = Answer["auth_message"].str_or("").trim
+			if Type == "info" || Type == "error" {
+				// (only something to say: said, and answered with nothing)
+				Said = Message.copy
+				SaidBad = Type == "error"
+				heard Greetd.answer("")
+				return
+			}
+			Stage = ASKED
+			Asking = Message.length > 0 ? Message.copy : "Password:"
+			Secret = Type == "secret"
+			Typed = ""
+		} else if Kind == "success" {
+			if Stage == STARTING {
+				// (the session's to start: Cabpatch told to end, which ends Cabgreet's start too)
+				login.remember "last", Who
+				login.remember Who, Sessions[Session].Name
+				process P
+				P.detach
+				P.start Finish
+				close
+				return
+			}
+			// (logged in: the session started, with what this desktop is)
+			Stage = STARTING
+			list str Words = Sessions[Session].Name.lower.split " "
+			str Desk = Words[0].copy
+			list str Env = {"XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=" + Desk, "XDG_CURRENT_DESKTOP=" + Desk}
+			heard Greetd.start(Sessions[Session].Command, Env)
+			return
+		} else if Kind == "error" {
+			bool Auth = Answer["error_type"].str_or("") == "auth_error"
+			Said = Auth ? "That password isn't right" : Answer["description"].str_or("Something went wrong")
+			SaidBad = true
+			ShakeFrom = look.now_ms
+			// (begun again, for another try)
+			Greetd.cancel
+			Stage = CHOOSING
+			if Who.length > 0 && Auth {
+				str Again = Said.copy
+				heard Greetd.begin(Who)
+				Said = Again
+				SaidBad = true
+			}
+		} else {
+			// (no answer: greetd isn't here, or went wrong)
+			Said = Greetd.Failed.length > 0 ? Greetd.Failed.copy : "greetd didn't answer"
+			SaidBad = true
+			ShakeFrom = look.now_ms
+			Stage = CHOOSING
+		}
+		C.redraw
+	}
+
+	void tick {
+		if ShakeFrom > 0 {
+			if look.now_ms - ShakeFrom > 400 {
+				ShakeFrom = 0
+			}
+			C.redraw
+		}
+	}
+
+	// across, as it shakes
+	double shake {
+		if ShakeFrom == 0 {
+			return 0.0
+		}
+		double T = (double)(look.now_ms - ShakeFrom) / 400.0
+		return 10.0 * (1.0 - T) * sin(T * 6.0 * 3.14159265)
+	}
+
+	double left {
+		return ((double)C.width - CARD_W) / 2.0 + shake
+	}
+
+	double top {
+		return (double)C.height / 2.0 - 200.0
+	}
+
+	void draw {
+		C.fill_with "transparent"
+		double X = left
+		double Y = top
+		if Stage == CHOOSING {
+			draw_choosing X, Y
+		} else {
+			draw_asked X, Y
+		}
+	}
+
+	// a person's round picture: their first letter
+	void face double X, double Y, double Size, const str &Name, bool Lit {
+		C.set_color Lit ? ACCENT : BORDER
+		C.fill_circle X + Size / 2.0, Y + Size / 2.0, Size / 2.0
+		C.set_color Lit ? ON_ACCENT : TEXT
+		C.set_font "Sans Bold " + ((int)(Size * 0.4)).text
+		str Letter = Name[0 to 0]
+		look.write_centered C, X + Size / 2.0, Y + Size * 0.27, Letter.upper
+	}
+
+	// a card to type in: what's typed (dots, if it's secret), or what to type
+	void entry double X, double Y, const str &Icon, const str &Hint, const str &Name {
+		C.set_color CARD
+		C.fill_round_rectangle X, Y, CARD_W, 52, CARD_RADIUS
+		C.set_color SaidBad && ShakeFrom > 0 ? DANGER : ACCENT
+		C.set_line_width 1.0
+		C.round_rectangle X + 0.5, Y + 0.5, CARD_W - 1.0, 51, CARD_RADIUS
+		look.icon C, Icon, X + 16.0, Y + 17.0, 18.0, SUBTEXT
+		str Shown = Secret ? "●".repeat(Typed.length) : Typed.copy
+		int Part = C.part "entry", Name, X, Y, CARD_W, 52.0
+		C.part_detail Part, Typed.length == 0 ? "nothing typed" : (Secret ? Typed.length.text + " typed" : Typed.copy)
+		C.set_font "Sans 15"
+		if Typed.length == 0 {
+			C.set_color SUBTEXT
+			C.write X + 52.0, Y + 16.0, Hint
+			C.set_color TEXT
+			C.fill_rectangle X + 46.0, Y + 15.0, 2, 22
+		} else {
+			C.set_color TEXT
+			C.write X + 46.0, Y + 16.0, Shown
+			C.fill_rectangle X + 47.0 + C.text_width(Shown), Y + 15.0, 2, 22
+		}
+	}
+
+	// what's gone wrong, or greetd said: under what's above it
+	double message double X, double Y {
+		if Said.length == 0 {
+			return Y
+		}
+		C.set_font "Sans 13"
+		double W = C.text_width(Said) + 32.0
+		W = W > CARD_W ? CARD_W : W
+		look.card_at C, X + (CARD_W - W) / 2.0, Y, W, 36.0
+		C.set_color SaidBad ? DANGER : SUBTEXT
+		str Fitted = look.fitted C, Said, CARD_W - 32.0
+		look.write_centered C, X + CARD_W / 2.0, Y + 10.0, Fitted
+		C.part SaidBad ? "status" : "text", Said, X, Y, CARD_W, 36.0
+		return Y + 44.0
+	}
+
+	// the keys, on a card of their own under the rest
+	void keys double X, double Y, const str &Keys {
+		C.set_font "Sans 12"
+		double W = C.text_width(Keys) + 28.0
+		look.card_at C, X + CARD_W / 2.0 - W / 2.0, Y, W, 30.0
+		C.set_color SUBTEXT
+		look.write_centered C, X + CARD_W / 2.0, Y + 7.0, Keys
+	}
+
+	void draw_choosing double X, double Y {
+		entry X, Y, "search", "Who's logging in?", "Who's logging in"
+		double At = Y + 60.0
+		for i in Found.length {
+			bool Is = (int)i == Chosen
+			int Card = C.part "item", shown(Found[i]), X, At, CARD_W, 56.0
+			C.part_detail Card, Found[i].Name
+			C.part_selected Card, Is
+			C.set_color CARD
+			C.fill_round_rectangle X, At, CARD_W, 56, CARD_RADIUS
+			C.set_color Is ? ACCENT : BORDER
+			C.round_rectangle X + 0.5, At + 0.5, CARD_W - 1.0, 55, CARD_RADIUS
+			str Its = Found[i].Name.copy
+			face X + 12.0, At + 10.0, 36.0, Its, Is
+			C.set_color TEXT
+			C.set_font "Sans 14"
+			C.write X + 60.0, At + (Found[i].Full.length > 0 ? 9.0 : 18.0), shown(Found[i])
+			if Found[i].Full.length > 0 {
+				C.set_color SUBTEXT
+				C.set_font "Sans 12"
+				C.write X + 60.0, At + 30.0, Found[i].Name
+			}
+			if Is {
+				C.set_color SUBTEXT
+				C.set_font "Mono 12"
+				C.write X + CARD_W - 54.0, At + 21.0, "Enter"
+			}
+			At += 64.0
+		}
+		if Found.length == 0 {
+			look.card_at C, X, At, CARD_W, 52.0
+			C.set_color SUBTEXT
+			C.set_font "Sans 13"
+			str None = People.length == 0 ? "No one here can log in" : "No one by that name"
+			look.write_centered C, X + CARD_W / 2.0, At + 18.0, None
+			C.part "text", None, X, At, CARD_W, 52.0
+			At += 60.0
+		}
+		C.focus_part Found.length > 0 ? Chosen + 1 : 0
+		At = message X, At
+		keys X, At, Found.length > 0 ? "Up, Down  choose     Enter  pick" : "Type a name"
+	}
+
+	void draw_asked double X, double Y {
+		// whose it is
+		look.card_at C, X, Y, CARD_W, 64.0
+		str Whose = Who.copy
+		face X + 14.0, Y + 12.0, 40.0, Whose, true
+		str Name = Who.copy
+		for P in People {
+			if P.Name == Who {
+				Name = shown P
+			}
+		}
+		C.set_color TEXT
+		C.set_font "Sans Bold 15"
+		C.write X + 66.0, Y + 21.0, Name
+		C.part "heading", Name, X, Y, CARD_W, 64.0
+		double At = Y + 72.0
+		str Hint = Asking.ends_with(":") ? Asking[0 to Asking.length - 2] : Asking.copy
+		entry X, At, Secret ? "lock" : "search", Hint, Hint
+		At += 60.0
+		// the session: Left and Right change it
+		look.card_at C, X, At, CARD_W, 44.0
+		C.set_font "Sans 13"
+		C.set_color SUBTEXT
+		C.write X + 16.0, At + 13.0, "Session"
+		C.set_color TEXT
+		str Desk = Sessions[Session].Name.copy
+		look.write_centered C, X + CARD_W / 2.0, At + 13.0, Desk
+		if Sessions.length > 1 {
+			C.set_color SUBTEXT
+			C.write X + CARD_W - 52.0, At + 13.0, "‹   ›"
+		}
+		int Part = C.part "button", "Session: " + Desk, X, At, CARD_W, 44.0
+		C.part_detail Part, Sessions.length > 1 ? "Left and Right change it" : "the only one"
+		At += 52.0
+		C.focus_part 1
+		At = message X, At
+		keys X, At, Stage == STARTING ? "Starting " + Desk + "..." : "Enter  log in     " + (Sessions.length > 1 ? "Left, Right  session     " : "") + "Esc  back"
+	}
+
+	// what's typed, as text ("a", "A", "é", "#"): to the name or the password
+	void wrote {
+		if Stage == STARTING {
+			return
+		}
+		Typed = Typed + typed_text
+		if Stage == CHOOSING {
+			find
+		}
+		C.redraw
+	}
+
+	void keyed {
+		if Stage == STARTING {
+			return
+		}
+		str K = key
+		if K == "escape" {
+			if Stage == ASKED {
+				// (back to the people)
+				Greetd.cancel
+				Stage = CHOOSING
+				Typed = ""
+				Said = ""
+				find
+			}
+		} else if K == "enter" {
+			if Stage == CHOOSING {
+				pick Chosen
+			} else {
+				str Given = Typed.copy
+				Typed = ""
+				Said = ""
+				heard Greetd.answer(Given)
+			}
+		} else if K == "down" && Stage == CHOOSING {
+			if Chosen < (int)Found.length - 1 {
+				Chosen++
+			}
+		} else if K == "up" && Stage == CHOOSING {
+			if Chosen > 0 {
+				Chosen--
+			}
+		} else if (K == "left" || K == "right") && Stage == ASKED && Sessions.length > 1 {
+			int Step = K == "left" ? -1 : 1
+			Session = (Session + Step + (int)Sessions.length) % (int)Sessions.length
+		} else if K == "backspace" {
+			if Typed.length > 0 {
+				Typed = Typed.length > 1 ? Typed[0 to Typed.length - 2] : ""
+			}
+			if Stage == CHOOSING {
+				find
+			}
+		}
+		C.redraw
+	}
+
+	// a person's card picks them
+	void clicked {
+		if Stage != CHOOSING {
+			return
+		}
+		double X = (double)C.mouse_x - left
+		double Y = (double)C.mouse_y - top - 60.0
+		if X >= 0.0 && X < CARD_W && Y >= 0.0 {
+			int I = (int)(Y / 64.0)
+			if Y - 64.0 * (double)I < 56.0 && I < (int)Found.length {
+				Chosen = I
+				pick I
+			}
+		}
+	}
+}

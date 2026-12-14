@@ -1,0 +1,101 @@
+// cabgreet.cby -- Cabgreet: a login screen for greetd, in Cabpatch, in
+// the look of cabbar and its launcher. By Thomas Paul Whalan.
+//
+//	cabgreet start   greetd's greeter: Cabpatch, with cabbar's login-screen
+//	                 bar, a wallpaper, and the login card (below)
+//	cabgreet         the login card on its own (in the Cabpatch started above)
+//
+// greetd starts `cabgreet start` as its greeter (its user, "greeter" or
+// "_greetd"), which writes a Cabpatch config for the login screen in its
+// runtime folder and runs Cabpatch with it: no keys but the card's, a
+// wallpaper (/etc/greetd/current_background.jpg unless
+// /etc/cabgreet/settings says another), `cabbar greeter` along the top
+// (the time; the volume, brightness, battery and power), and the card.
+// Logged in, the card tells greetd what to start, and Cabpatch to end;
+// greetd starts the session once Cabgreet's gone.
+
+use shell
+use files
+use directories
+use processes
+use local login
+
+// /etc/cabgreet/settings's Name (a line "Name value"), or Default
+str setting const str &Name, const str &Default {
+	str File = shell.has("CABGREET_SETTINGS") ? shell.get("CABGREET_SETTINGS") : "/etc/cabgreet/settings"
+	if files.exists File {
+		for Line in files.lines File {
+			str T = Line.trim
+			if T.starts_with Name + " " {
+				return T[Name.length + 1 to].trim
+			}
+		}
+	}
+	return Default.copy
+}
+
+// a text quoted for a Cabby string
+str quoted const str &Text {
+	return "\"" + Text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+}
+
+// the login screen's Cabpatch config
+str screen_config const str &Me {
+	str Wallpaper = setting "wallpaper", "/etc/greetd/current_background.jpg"
+	list str L
+	L.add "// config.cby -- the login screen's, written by `cabgreet start` each time"
+	L.add "use local cabpatch"
+	L.add ""
+	L.add "int main {"
+	L.add "\tcabpatch.style \"cabby\""
+	L.add "\tcabpatch.unbind_all"
+	L.add "\tcabpatch.focus_follows_mouse false"
+	if files.exists Wallpaper {
+		L.add "\tcabpatch.spawn_once " + quoted("cabbar wallpaper '" + Wallpaper + "'")
+	}
+	L.add "\tcabpatch.spawn_once \"cabbar greeter\""
+	// (the card: started again if it stops before someone's logged in)
+	L.add "\tcabpatch.spawn_once " + quoted("until '" + Me + "'; do sleep 1; done")
+	str Keyboard = setting "keyboard", ""
+	if Keyboard.length > 0 {
+		L.add "\tcabpatch.keyboard " + quoted(Keyboard)
+	}
+	L.add "\treturn 0"
+	L.add "}"
+	return L.join("\n") + "\n"
+}
+
+int main int Argc, str Argv[] {
+	str Me = Argv[0].copy
+	if !Me.starts_with("/") && Me.contains("/") {
+		Me = directories.current + "/" + Me
+	}
+	if Argc >= 2 && Argv[1] == "start" {
+		str Runtime = shell.has("XDG_RUNTIME_DIR") ? shell.get("XDG_RUNTIME_DIR") : "/tmp/cabgreet-" + shell.get("USER")
+		str Folder = Runtime + "/cabgreet"
+		directories.make Folder else {
+			stderr println "cabgreet: can't make", Folder
+			return 1
+		}
+		str Config = Folder + "/config.cby"
+		files.write Config, screen_config(Me) else {
+			stderr println "cabgreet: can't write", Config
+			return 1
+		}
+		if !shell.has "XDG_RUNTIME_DIR" {
+			shell.set "XDG_RUNTIME_DIR", Runtime
+		}
+		process P
+		P.start "cabpatch -c '" + Config + "'"
+		P.wait
+		return P.status
+	}
+	if Argc >= 2 && (Argv[1] == "-h" || Argv[1] == "--help") {
+		println "cabgreet start   the login screen (greetd's greeter: its config.toml's command)"
+		println "cabgreet         the login card alone, in the login screen's Cabpatch"
+		return 0
+	}
+	login L
+	L.run
+	return 0
+}

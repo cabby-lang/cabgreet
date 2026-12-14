@@ -1,0 +1,203 @@
+// greetd.cby -- talking to greetd, the login daemon Cabgreet is the face
+// of: its socket ($GREETD_SOCK), each message JSON with its length before
+// it (four bytes, the computer's own order). Cabgreet asks it to begin a
+// login for someone (create_session), answers what it asks (the password),
+// and once it says yes, tells it what to start (start_session), then ends:
+// greetd starts the session when the greeter's gone.
+//
+// Each message waits for greetd's answer: it's quick, and the card's
+// drawn again once it's come.
+
+use addresses
+use json
+use shell
+
+const int AF_UNIX = 1
+const int SOCK_STREAM = 1
+const int SOCK_CLOEXEC = 524288
+
+struct sockaddr_un {
+	unsigned short Family
+	char Path[108]
+}
+
+extern int socket int Domain, int Type, int Protocol
+extern int connect int Fd, address sockaddr_un Address, unsigned int Length
+extern long read int Fd, address char Buffer, unsigned long Count
+extern long write int Fd, address char Buffer, unsigned long Count
+extern int close int Fd
+
+// a connection to greetd
+object greetd {
+	int Fd = -1
+	str Failed               // why it couldn't be reached, or a message went wrong
+
+	// connected to greetd ($GREETD_SOCK): whether it was
+	bool open {
+		if !shell.has "GREETD_SOCK" {
+			Failed = "greetd isn't here (no GREETD_SOCK): Cabgreet is started by greetd"
+			return false
+		}
+		str Path = shell.get "GREETD_SOCK"
+		Fd = socket AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0
+		if Fd < 0 {
+			Failed = "no socket for greetd"
+			return false
+		}
+		address sockaddr_un A = addresses.allocate 1
+		A[0].Family = (unsigned short)AF_UNIX
+		for i in Path.length {
+			if i < 107 {
+				A[0].Path[i] = Path[i]
+			}
+		}
+		int Done = connect Fd, A, 110
+		addresses.free A
+		if Done < 0 {
+			close Fd
+			Fd = -1
+			Failed = "greetd can't be reached at " + Path
+			return false
+		}
+		return true
+	}
+
+	bool is_open const {
+		return Fd >= 0
+	}
+
+	// reads exactly N bytes into Into: whether they all came
+	bool read_all address char Into, long N {
+		long Got = 0
+		while Got < N {
+			long R = read Fd, Into + Got, (unsigned long)(N - Got)
+			if R <= 0 {
+				return false
+			}
+			Got += R
+		}
+		return true
+	}
+
+	// a message to greetd, and its answer (a lookup with no "type": it
+	// went wrong, as Failed says)
+	json ask json Message {
+		json Answer = json.lookup
+		if Fd < 0 && !open {
+			return Answer
+		}
+		str Text = Message.text
+		long N = Text.length
+		address char Out = addresses.allocate N + 4
+		// (the length first, as this computer has numbers: little-endian, on
+		// every one Linux runs Cabgreet on)
+		Out[0] = (char)(N % 256)
+		Out[1] = (char)((N / 256) % 256)
+		Out[2] = (char)((N / 65536) % 256)
+		Out[3] = (char)((N / 16777216) % 256)
+		for i in N {
+			Out[i + 4] = Text[i]
+		}
+		long Wrote = write Fd, Out, (unsigned long)(N + 4)
+		addresses.free Out
+		if Wrote != N + 4 {
+			Failed = "greetd stopped listening"
+			return Answer
+		}
+		address char Head = addresses.allocate 4
+		if !read_all(Head, 4) {
+			addresses.free Head
+			Failed = "greetd didn't answer"
+			return Answer
+		}
+		long Length = 0
+		for i in 4 {
+			long Byte = (long)Head[3 - i]
+			Length = Length * 256 + (Byte < 0 ? Byte + 256 : Byte)
+		}
+		addresses.free Head
+		if Length <= 0 || Length > 1048576 {
+			Failed = "greetd's answer made no sense"
+			return Answer
+		}
+		address char Body = addresses.allocate Length + 1
+		bool Whole = read_all Body, Length
+		Body[Length] = (char)0
+		str Said = Whole ? addresses.text(Body) : ""
+		addresses.free Body
+		if !Whole || !json.can_read(Said) {
+			Failed = "greetd's answer couldn't be read"
+			return Answer
+		}
+		return json.read Said
+	}
+
+	// begins a login for Name: greetd's answer (usually asking for a password)
+	json begin const str &Name {
+		json M = json.lookup
+		M["type"] = "create_session"
+		M["username"] = Name
+		return ask M
+	}
+
+	// the answer to what greetd asked (the password; "" for what only said something)
+	json answer const str &Response {
+		json M = json.lookup
+		M["type"] = "post_auth_message_response"
+		M["response"] = Response
+		return ask M
+	}
+
+	// with the login done, what's to start: Command (as a shell runs it)
+	json start const str &Command, const list str &Settings {
+		json M = json.lookup
+		M["type"] = "start_session"
+		json Cmd = json.list
+		Cmd.add json.read(json_text("/bin/sh"))
+		Cmd.add json.read(json_text("-c"))
+		Cmd.add json.read(json_text("exec " + Command))
+		M["cmd"] = Cmd
+		json Env = json.list
+		for S in Settings {
+			Env.add json.read(json_text(S))
+		}
+		M["env"] = Env
+		return ask M
+	}
+
+	// a login begun, given up (to begin another, or try again)
+	json cancel {
+		json M = json.lookup
+		M["type"] = "cancel_session"
+		return ask M
+	}
+
+	void shut {
+		if Fd >= 0 {
+			close Fd
+			Fd = -1
+		}
+	}
+}
+
+// text as JSON writes it: in quotes, with what must be escaped escaped
+str json_text const str &Text {
+	str Out = "\""
+	for i in Text.length {
+		char Ch = Text[i]
+		if Ch == '"' {
+			Out += "\\\""
+		} else if Ch == '\\' {
+			Out += "\\\\"
+		} else if Ch == '\n' {
+			Out += "\\n"
+		} else if Ch == '\t' {
+			Out += "\\t"
+		} else if (int)Ch >= 0 && (int)Ch < 32 {
+			Out += " "
+		} else {
+			Out += Text[i to i]
+		}
+	}
+	return Out + "\""
+}

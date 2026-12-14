@@ -1,0 +1,9 @@
+# /etc/cabgreet/settings -- Cabgreet's: a line each, a name and its value.
+# (Lines starting with # are left alone.)
+
+# the picture behind the login screen
+wallpaper /etc/greetd/current_background.jpg
+
+# the keyboard's layout, as Cabpatch's cabpatch.keyboard has it ("gb",
+# "us,de"); none: Cabpatch's own
+# keyboard us
