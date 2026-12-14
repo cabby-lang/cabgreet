@@ -148,14 +148,20 @@ object greetd {
 		return ask M
 	}
 
-	// with the login done, what's to start: Command (as a shell runs it)
+	// with the login done, what's to start: Command (as a shell runs it).
+	// What it says goes to ~/.local/state/cabgreet/session.log (the one
+	// before kept as session.log.old): a session that ends at once, sending
+	// greetd back to the login screen, says why there.
 	json start const str &Command, const list str &Settings {
 		json M = json.lookup
 		M["type"] = "start_session"
 		json Cmd = json.list
+		str Log = "\"${XDG_STATE_HOME:-$HOME/.local/state}/cabgreet/session.log\""
+		str Keep = "mkdir -p \"${XDG_STATE_HOME:-$HOME/.local/state}/cabgreet\"; [ -f " + Log + " ] && mv -f " + Log + " " + Log[0 to Log.length - 2] + ".old\"; "
+		str Say = "echo \"cabgreet: starting " + Command.replace("\"", "'") + " ($(date))\" >" + Log + "; "
 		Cmd.add json.read(json_text("/bin/sh"))
 		Cmd.add json.read(json_text("-c"))
-		Cmd.add json.read(json_text("exec " + Command))
+		Cmd.add json.read(json_text(Keep + Say + "exec " + Command + " >>" + Log + " 2>&1"))
 		M["cmd"] = Cmd
 		json Env = json.list
 		for S in Settings {

@@ -89,6 +89,24 @@ str login.command_of const str &Exec {
 	return Kept.join " "
 }
 
+// a command with its program's whole path (cabpatch: /usr/local/bin/cabpatch),
+// as found here: the session's own PATH, as greetd starts it, may not have
+// the folder it's in
+str login.full_path const str &Command {
+	list str Words = Command.split " "
+	if Words.length == 0 || Words[0].contains("/") {
+		return Command.copy
+	}
+	str Path = shell.has("PATH") ? shell.get("PATH") : "/usr/local/bin:/usr/bin:/bin"
+	for Dir in (Path + ":/usr/local/bin:/usr/bin:/bin").split ":" {
+		if Dir.length > 0 && files.exists(Dir + "/" + Words[0]) {
+			Words[0] = Dir + "/" + Words[0]
+			return Words.join " "
+		}
+	}
+	return Command.copy
+}
+
 // the desktops installed (Cabpatch first, then by name); Cabpatch alone if
 // none says it's here
 list session login.sessions {
@@ -121,6 +139,7 @@ list session login.sessions {
 				}
 			}
 			if !Hidden && S.Name.length > 0 && S.Command.length > 0 {
+				S.Command = login.full_path S.Command
 				Out.add S
 			}
 		}
@@ -128,7 +147,7 @@ list session login.sessions {
 	if Out.length == 0 {
 		session S
 		S.Name = "Cabpatch"
-		S.Command = "cabpatch"
+		S.Command = login.full_path "cabpatch"
 		Out.add S
 	}
 	Out.sort_with login.session_before
