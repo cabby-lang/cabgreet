@@ -87,6 +87,11 @@ object greetd {
 			return Answer
 		}
 		str Text = Message.text
+		if Message["type"].str_or("") == "post_auth_message_response" {
+			println "cabgreet: told greetd: the answer (not shown)"
+		} else {
+			println "cabgreet: told greetd: " + Text
+		}
 		long N = Text.length
 		address char Out = addresses.allocate N + 4
 		// (the length first, as this computer has numbers: little-endian, on
@@ -102,12 +107,14 @@ object greetd {
 		addresses.free Out
 		if Wrote != N + 4 {
 			Failed = "greetd stopped listening"
+			println "cabgreet: " + Failed
 			return Answer
 		}
 		address char Head = addresses.allocate 4
 		if !read_all(Head, 4) {
 			addresses.free Head
 			Failed = "greetd didn't answer"
+			println "cabgreet: " + Failed
 			return Answer
 		}
 		long Length = 0
@@ -118,6 +125,7 @@ object greetd {
 		addresses.free Head
 		if Length <= 0 || Length > 1048576 {
 			Failed = "greetd's answer made no sense"
+			println "cabgreet: " + Failed
 			return Answer
 		}
 		address char Body = addresses.allocate Length + 1
@@ -127,8 +135,10 @@ object greetd {
 		addresses.free Body
 		if !Whole || !json.can_read(Said) {
 			Failed = "greetd's answer couldn't be read"
+			println "cabgreet: " + Failed
 			return Answer
 		}
+		println "cabgreet: greetd said: " + Said
 		return json.read Said
 	}
 
@@ -150,18 +160,22 @@ object greetd {
 
 	// with the login done, what's to start: Command (as a shell runs it).
 	// What it says goes to ~/.local/state/cabgreet/session.log (the one
-	// before kept as session.log.old): a session that ends at once, sending
-	// greetd back to the login screen, says why there.
+	// before kept as session.log.old), or /tmp/cabgreet-session-UID.log if
+	// that can't be written: a session that ends at once, sending greetd
+	// back to the login screen, says why there. (The log never stops it
+	// starting.)
 	json start const str &Command, const list str &Settings {
 		json M = json.lookup
 		M["type"] = "start_session"
 		json Cmd = json.list
-		str Log = "\"${XDG_STATE_HOME:-$HOME/.local/state}/cabgreet/session.log\""
-		str Keep = "mkdir -p \"${XDG_STATE_HOME:-$HOME/.local/state}/cabgreet\"; [ -f " + Log + " ] && mv -f " + Log + " " + Log[0 to Log.length - 2] + ".old\"; "
-		str Say = "echo \"cabgreet: starting " + Command.replace("\"", "'") + " ($(date))\" >" + Log + "; "
+		str Script = "D=\"${XDG_STATE_HOME:-$HOME/.local/state}/cabgreet\"; mkdir -p \"$D\" 2>/dev/null; L=\"$D/session.log\"; "
+		Script += "[ -f \"$L\" ] && mv -f \"$L\" \"$L.old\" 2>/dev/null; "
+		str Say = "echo \"cabgreet: starting " + Command.replace("\"", "'").replace("$", "") + " as $(id -un), HOME=$HOME ($(date))\""
+		Script += "{ " + Say + " >\"$L\"; } 2>/dev/null || { L=/tmp/cabgreet-session-$(id -u).log; " + Say + " >\"$L\"; } 2>/dev/null || L=/dev/null; "
+		Script += "exec " + Command + " >>\"$L\" 2>&1"
 		Cmd.add json.read(json_text("/bin/sh"))
 		Cmd.add json.read(json_text("-c"))
-		Cmd.add json.read(json_text(Keep + Say + "exec " + Command + " >>" + Log + " 2>&1"))
+		Cmd.add json.read(json_text(Script))
 		M["cmd"] = Cmd
 		json Env = json.list
 		for S in Settings {
