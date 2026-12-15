@@ -65,6 +65,25 @@ str screen_config const str &Me {
 	return L.join("\n") + "\n"
 }
 
+// the login screen's log: /var/cache/cabgreet/greeter.log ($CABGREET_CACHE),
+// else in Folder; the one before kept as greeter.log.old
+str greeter_log const str &Folder {
+	str Cache = shell.has("CABGREET_CACHE") ? shell.get("CABGREET_CACHE") : "/var/cache/cabgreet"
+	list str Dirs = {Cache.copy, Folder.copy}
+	for Dir in Dirs {
+		str Log = Dir + "/greeter.log"
+		if files.exists Log {
+			files.rename Log, Log + ".old" else {
+			}
+		}
+		files.write Log, "cabgreet: the login screen, started\n" else {
+			continue
+		}
+		return Log
+	}
+	return "/dev/null"
+}
+
 int main int Argc, str Argv[] {
 	str Me = Argv[0].copy
 	if !Me.starts_with("/") && Me.contains("/") {
@@ -85,9 +104,16 @@ int main int Argc, str Argv[] {
 		if !shell.has "XDG_RUNTIME_DIR" {
 			shell.set "XDG_RUNTIME_DIR", Runtime
 		}
+		// (what Cabpatch, cabbar and the card say: greeter.log, where it's
+		// kept, the one before as greeter.log.old)
+		str Log = greeter_log Folder
 		process P
-		P.start "cabpatch -c '" + Config + "'"
+		P.start "cabpatch -c '" + Config + "' >>'" + Log + "' 2>&1"
 		P.wait
+		if Log != "/dev/null" {
+			files.append Log, "cabgreet: Cabpatch ended (" + P.status.text + ")\n" else {
+			}
+		}
 		return P.status
 	}
 	if Argc >= 2 && (Argv[1] == "-h" || Argv[1] == "--help") {

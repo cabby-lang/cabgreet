@@ -68,6 +68,21 @@ keyboard us
    Cabpatch to end.
 4. greetd starts the session when the login screen has gone.
 
+## When a login doesn't work
+
+Two logs say what happened:
+
+- **The login screen's:** `/var/cache/cabgreet/greeter.log` (the one
+  before is `greeter.log.old`). It has what Cabpatch, cabbar and the card
+  said, and each thing the card told greetd and what greetd answered. The
+  password is never written there.
+- **The session's:** `~/.local/state/cabgreet/session.log`, or
+  `/tmp/cabgreet-session-UID.log` if that can't be written. It has what the
+  session printed, so a desktop that ended at once says why there.
+
+If greetd went straight back to the login screen,
+`journalctl -b -u greetd` says what greetd itself thought.
+
 ## Tests
 
 `make test` runs two sets of tests, with no screen:

@@ -76,7 +76,10 @@ echo "ok   the people, narrowed by typing; Enter asks for the password; a wrong 
 
 # the right one, with the other session
 : >"$T/greetd.log"
-card "text ana; press-key Return; wait 50; press-key Right; text right; wait 50; $(shot session) press-key Return; wait 200;" >/dev/null
+card "text ana; press-key Return; wait 50; press-key Right; text right; wait 50; $(shot session) press-key Return; wait 200;" >"$T/card.log"
+grep -q "told greetd: .*start_session" "$T/card.log" || fail "what greetd was told, said in the log"
+grep -q "greetd said: .*success" "$T/card.log" || fail "what greetd answered, said in the log"
+! grep -q "\"right\"" "$T/card.log" || fail "the password never in the log"
 grep -q '^answer right' "$T/greetd.log" || fail "the right password given"
 grep -q "exec [^ ]*sway --unsupported-gpu" "$T/greetd.log" || fail "greetd told to start Sway"
 grep -q 'XDG_CURRENT_DESKTOP=sway' "$T/greetd.log" || fail "the session's desktop said"
@@ -90,6 +93,12 @@ HOME=$T/home XDG_STATE_HOME= sh "$T/session.sh"
 grep -q "sway here: --unsupported-gpu" "$T/home/.local/state/cabgreet/session.log" || fail "the session's output kept in session.log: $(cat "$T/home/.local/state/cabgreet/session.log" 2>&1)"
 HOME=$T/home XDG_STATE_HOME= sh "$T/session.sh"
 [ -f "$T/home/.local/state/cabgreet/session.log.old" ] || fail "the session's log before kept as session.log.old"
+# a home it can't write in: the session started all the same, its log in /tmp
+rm -f "/tmp/cabgreet-session-$(id -u).log"
+: >"$T/not-a-folder"
+HOME=$T/not-a-folder XDG_STATE_HOME= sh "$T/session.sh"
+grep -q "sway here: --unsupported-gpu" "/tmp/cabgreet-session-$(id -u).log" || fail "a home that can't be written in: the session started, its log in /tmp"
+rm -f "/tmp/cabgreet-session-$(id -u).log"
 echo "ok   the right password, Right for Sway: started, Cabpatch told to end, and remembered"
 
 # next time: Ana chosen, Sway hers
@@ -122,7 +131,7 @@ export WAYLAND_DISPLAY=wayland-0
 msg() { cabpatch msg "$@" 2>/dev/null || true; }
 n=0
 until msg layers | grep -q '^cabgreet top' && msg layers | grep -q '^cabbar top'; do
-	[ "$n" -lt 300 ] || { cat "$T/screen.log"; fail "the login screen: the card and the bar: $(msg layers)"; }
+	[ "$n" -lt 300 ] || { cat "$T/screen.log" "$T/cache/greeter.log"; fail "the login screen: the card and the bar: $(msg layers)"; }
 	sleep 0.1
 	n=$((n + 1))
 done
@@ -140,11 +149,14 @@ sleep 0.3
 wtype -k Return
 n=0
 while kill -0 "$SCREEN" 2>/dev/null; do
-	[ "$n" -lt 150 ] || { cat "$T/screen.log"; fail "logged in: Cabpatch ended, and cabgreet start with it"; }
+	[ "$n" -lt 150 ] || { cat "$T/screen.log" "$T/cache/greeter.log"; fail "logged in: Cabpatch ended, and cabgreet start with it"; }
 	sleep 0.1
 	n=$((n + 1))
 done
-grep -q '^begin ana' "$T/greetd.log" || { cat "$T/screen.log"; fail "typed in the login screen: Ana's login begun"; }
+grep -q '^begin ana' "$T/greetd.log" || { cat "$T/screen.log" "$T/cache/greeter.log"; fail "typed in the login screen: Ana's login begun"; }
 grep -q '^start \["/bin/sh", "-c", .*exec [^ ]*sway' "$T/greetd.log" || fail "typed in the login screen: greetd told to start her session"
+grep -q "told greetd: .*start_session" "$T/cache/greeter.log" || fail "the login screen's log: what greetd was told"
+grep -q "Cabpatch ended" "$T/cache/greeter.log" || fail "the login screen's log: Cabpatch's end"
+! grep -q "\"right\"" "$T/cache/greeter.log" || fail "the password never in the login screen's log"
 echo "ok   a login typed in the login screen: greetd told to start the session, and the login screen gone"
 echo "all passed"
