@@ -87,8 +87,9 @@ grep -q 'XDG_CURRENT_DESKTOP=sway' "$T/greetd.log" || fail "the session's deskto
 grep -q "^last	ana" "$T/cache/remembered" || fail "who logged in remembered"
 grep -q "^ana	Sway" "$T/cache/remembered" || fail "their session remembered"
 grep -q "exec $T/bin/sway" "$T/greetd.log" || fail "the session's program by its whole path"
-# what greetd was told to start, started as it would: its output kept
-python3 -c 'import json,sys; l=[x for x in open(sys.argv[1]) if x.startswith("start ")][0]; print(json.JSONDecoder().raw_decode(l[6:])[0][2])' "$T/greetd.log" >"$T/session.sh"
+# what greetd was told to start, started as greetd starts it: the words
+# joined with spaces, after `exec`, run by /bin/sh -c (and its output kept)
+python3 -c 'import json,sys; l=[x for x in open(sys.argv[1]) if x.startswith("start ")][0]; print("exec " + " ".join(json.JSONDecoder().raw_decode(l[6:])[0]))' "$T/greetd.log" >"$T/session.sh"
 HOME=$T/home XDG_STATE_HOME= sh "$T/session.sh"
 grep -q "sway here: --unsupported-gpu" "$T/home/.local/state/cabgreet/session.log" || fail "the session's output kept in session.log: $(cat "$T/home/.local/state/cabgreet/session.log" 2>&1)"
 HOME=$T/home XDG_STATE_HOME= sh "$T/session.sh"

@@ -175,7 +175,9 @@ object greetd {
 		Script += "exec " + Command + " >>\"$L\" 2>&1"
 		Cmd.add json.read(json_text("/bin/sh"))
 		Cmd.add json.read(json_text("-c"))
-		Cmd.add json.read(json_text(Script))
+		// (greetd joins these with spaces and has a shell run them, as
+		// `exec /bin/sh -c ...`: so the script goes in single quotes, as one)
+		Cmd.add json.read(json_text(single_quoted(Script)))
 		M["cmd"] = Cmd
 		json Env = json.list
 		for S in Settings {
@@ -198,6 +200,11 @@ object greetd {
 			Fd = -1
 		}
 	}
+}
+
+// Text in single quotes, as a shell reads it: a ' in it as '\\''
+str single_quoted const str &Text {
+	return "'" + Text.replace("'", "'\\''") + "'"
 }
 
 // text as JSON writes it: in quotes, with what must be escaped escaped
