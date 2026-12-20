@@ -48,6 +48,12 @@ str screen_config const str &Me {
 	L.add ""
 	L.add "int main {"
 	L.add "\tcabpatch.style \"cabby\""
+	// (the colour scheme: Mocha, Cabby style's own, unless the settings say another)
+	str Scheme = setting "scheme", "mocha"
+	list str Schemes = {"daylight", "mocha", "graphite", "slate", "i3"}
+	if Schemes.contains Scheme {
+		L.add "\tcabpatch.scheme " + quoted(Scheme) + ", " + quoted(Scheme)
+	}
 	L.add "\tcabpatch.unbind_all"
 	L.add "\tcabpatch.focus_follows_mouse false"
 	if files.exists Wallpaper {

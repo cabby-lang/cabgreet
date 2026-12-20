@@ -6,22 +6,24 @@
 use gui
 use time
 
-// ---- colors (Catppuccin Mocha's), as constants every file that uses look has
+// ---- colors: the look's (Cabby's gui.look), by name, so they're the
+// scheme's the login screen's Cabpatch shows (/etc/cabgreet/settings's
+// scheme: Mocha unless it says another)
 
-const str DESKTOP = "#11111b"
-const str CARD = "#1e1e2e"
-const str BORDER = "#313244"     // a card's edge, and a control under the pointer
-const str TRACK = "#45475a"      // a slider's track, a switch that's off
-const str FIELD = "#181825"      // a box to type in, inside a card
-const str TEXT = "#cdd6f4"
-const str SUBTEXT = "#a6adc8"
-const str FAINT = "#6c7086"      // what can't be used now: Forward with nowhere to go
-const str ACCENT = "#89b4fa"     // the one accent: what's chosen, what's on
-const str ON_ACCENT = "#11111b"  // text and icons on it
-const str GOOD = "#a6e3a1"
-const str NEEDS_YOU = "#fab387"
-const str DANGER = "#f38ba8"
-const str WARM = "#f9e2af"
+const str DESKTOP = "@background"
+const str CARD = "@card"
+const str BORDER = "@border"     // a card's edge, and a control under the pointer
+const str TRACK = "@track"      // a slider's track, a switch that's off
+const str FIELD = "@field"      // a box to type in, inside a card
+const str TEXT = "@text"
+const str SUBTEXT = "@subtext"
+const str FAINT = "@faint"      // what can't be used now: Forward with nowhere to go
+const str ACCENT = "@accent"     // the one accent: what's chosen, what's on
+const str ON_ACCENT = "@on_accent"  // text and icons on it
+const str GOOD = "@good"
+const str NEEDS_YOU = "@needs_you"
+const str DANGER = "@danger"
+const str WARM = "@warm"
 
 // ---- sizes: an 8 pixel grid
 

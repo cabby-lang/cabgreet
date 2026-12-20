@@ -55,7 +55,11 @@ Then restart greetd (`sudo systemctl restart greetd`), or the computer.
 ```
 wallpaper /etc/greetd/current_background.jpg
 keyboard us
+scheme mocha
 ```
+
+`scheme` is the login screen's colour scheme, one of Cabpatch's:
+`daylight`, `mocha` (the default), `graphite`, `slate` or `i3`.
 
 ## How it works
 

@@ -7,3 +7,7 @@ wallpaper /etc/greetd/current_background.jpg
 # the keyboard's layout, as Cabpatch's cabpatch.keyboard has it ("gb",
 # "us,de"); none: Cabpatch's own
 # keyboard us
+
+# the colour scheme, one of Cabpatch's: daylight, mocha (Cabby style's
+# own, the default), graphite, slate or i3
+# scheme mocha
