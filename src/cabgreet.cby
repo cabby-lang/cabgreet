@@ -66,6 +66,16 @@ str screen_config const str &Me {
 	if Keyboard.length > 0 {
 		L.add "\tcabpatch.keyboard " + quoted(Keyboard)
 	}
+	// (left alone at the login screen: the screen off after a while, and
+	// the computer asleep after longer, if the settings say so; 0: never)
+	str Off = setting "screen_off_after", "5"
+	if Off.is_int && Off.to_int > 0 {
+		L.add "\tcabpatch.idle " + (Off.to_int * 60).text + ", \"screens off\""
+	}
+	str Sleep = setting "sleep_after", "0"
+	if Sleep.is_int && Sleep.to_int > 0 {
+		L.add "\tcabpatch.idle " + (Sleep.to_int * 60).text + ", \"systemctl suspend\""
+	}
 	L.add "\treturn 0"
 	L.add "}"
 	return L.join("\n") + "\n"
