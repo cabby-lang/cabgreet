@@ -58,6 +58,10 @@ keyboard us
 scheme mocha
 ```
 
+`screen_off_after` turns the screen off when the login screen's been left
+alone that many minutes (5 unless set; 0 for never), and `sleep_after` puts
+the computer to sleep after that many (never unless set).
+
 `scheme` is the login screen's colour scheme, one of Cabpatch's:
 `daylight`, `mocha` (the default), `graphite`, `slate` or `i3`.
 

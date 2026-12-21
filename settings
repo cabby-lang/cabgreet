@@ -11,3 +11,9 @@ wallpaper /etc/greetd/current_background.jpg
 # the colour scheme, one of Cabpatch's: daylight, mocha (Cabby style's
 # own, the default), graphite, slate or i3
 # scheme mocha
+
+# left alone at the login screen: the screen turned off after this many
+# minutes (5 unless it says; 0: never), and the computer put to sleep after
+# this many (never unless it says)
+# screen_off_after 5
+# sleep_after 30
