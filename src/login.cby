@@ -17,7 +17,7 @@ use shell
 use time
 use processes
 use math
-use local look
+use look
 use local greetd
 
 struct person {
@@ -402,10 +402,10 @@ object login : gui.window {
 	// a card to type in: what's typed (dots, if it's secret), or what to type
 	void entry double X, double Y, const str &Icon, const str &Hint, const str &Name {
 		C.set_color CARD
-		C.fill_round_rectangle X, Y, CARD_W, 52, CARD_RADIUS
+		C.fill_round_rectangle X, Y, CARD_W, 52, look.card_radius
 		C.set_color SaidBad && ShakeFrom > 0 ? DANGER : ACCENT
 		C.set_line_width 1.0
-		C.round_rectangle X + 0.5, Y + 0.5, CARD_W - 1.0, 51, CARD_RADIUS
+		C.round_rectangle X + 0.5, Y + 0.5, CARD_W - 1.0, 51, look.card_radius
 		look.icon C, Icon, X + 16.0, Y + 17.0, 18.0, SUBTEXT
 		str Shown = Secret ? "●".repeat(Typed.length) : Typed.copy
 		int Part = C.part "entry", Name, X, Y, CARD_W, 52.0
@@ -457,9 +457,9 @@ object login : gui.window {
 			C.part_detail Card, Found[i].Name
 			C.part_selected Card, Is
 			C.set_color CARD
-			C.fill_round_rectangle X, At, CARD_W, 56, CARD_RADIUS
+			C.fill_round_rectangle X, At, CARD_W, 56, look.card_radius
 			C.set_color Is ? ACCENT : BORDER
-			C.round_rectangle X + 0.5, At + 0.5, CARD_W - 1.0, 55, CARD_RADIUS
+			C.round_rectangle X + 0.5, At + 0.5, CARD_W - 1.0, 55, look.card_radius
 			str Its = Found[i].Name.copy
 			face X + 12.0, At + 10.0, 36.0, Its, Is
 			C.set_color TEXT
