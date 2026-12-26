@@ -409,7 +409,13 @@ object login : gui.window {
 		look.icon C, Icon, X + 16.0, Y + 17.0, 18.0, SUBTEXT
 		str Shown = Secret ? "●".repeat(Typed.length) : Typed.copy
 		int Part = C.part "entry", Name, X, Y, CARD_W, 52.0
-		C.part_detail Part, Typed.length == 0 ? "nothing typed" : (Secret ? Typed.length.text + " typed" : Typed.copy)
+		// (a password, with Caps Lock on: its sign at the card's end, and said)
+		bool Caps = Secret && gui.caps_lock
+		str Detail = Typed.length == 0 ? "nothing typed" : (Secret ? Typed.length.text + " typed" : Typed.copy)
+		C.part_detail Part, Caps ? Detail + ", Caps Lock is on" : Detail
+		if Caps {
+			look.caps_lock_sign C, X + CARD_W - 40.0, Y + 15.0, 22.0
+		}
 		C.set_font "Sans 15"
 		if Typed.length == 0 {
 			C.set_color SUBTEXT
