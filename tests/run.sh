@@ -67,7 +67,7 @@ card() {
 }
 
 # the people, narrowed by typing ("ana"); Enter: the password asked for; a wrong one
-card "$(shot people) text ana; wait 50; $(shot narrowed) press-key Return; wait 50; $(shot password) text wrong; press-key Return; wait 100; $(shot wrong) wait 500;" >/dev/null
+card "$(shot people) text ana; wait 50; $(shot narrowed) press-key Return; wait 50; $(shot password) caps on; text wro; wait 50; $(shot caps-lock) caps off; text ng; press-key Return; wait 100; $(shot wrong) wait 500;" >/dev/null
 grep -q "^begin ana" "$T/greetd.log" || fail "typing ana and Enter: Ana's login begun"
 grep -q "^answer wrong" "$T/greetd.log" || fail "the wrong password given"
 [ "$(grep -c '^begin ana' "$T/greetd.log")" = 2 ] || fail "after a wrong password, asked again"
