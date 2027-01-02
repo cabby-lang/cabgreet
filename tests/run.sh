@@ -143,6 +143,12 @@ grep -q "^accent" "$XDG_RUNTIME_DIR/cabgreet/config/cabby/look" 2>/dev/null || f
 echo "ok   cabgreet start: Cabpatch, cabbar's login bar, and the card with the keys ($(msg layers | tr '\n' ';'))"
 sleep 1
 [ -n "$SHOTS" ] && command -v grim >/dev/null && grim "$SHOTS/screen.png" 2>/dev/null || true
+# (a wtype that only waits, first: with no keyboard of its own here,
+# Cabpatch's first keyboard is wtype's, and if that comes with a key already
+# held, SDL 3.2 (Debian stable's) looks the key up before it's been told the
+# layout, and crashes; a keyboard with nothing held, first, and it's told)
+wtype -s 100
+sleep 0.3
 wtype -d 30 ana
 sleep 0.3
 wtype -k Return
