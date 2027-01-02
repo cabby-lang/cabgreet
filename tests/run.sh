@@ -137,6 +137,9 @@ until msg layers | grep -q '^cabgreet top' && msg layers | grep -q '^cabbar top'
 	n=$((n + 1))
 done
 msg layers | grep -q '^cabgreet top .* keyboard' || fail "the card has the keys: $(msg layers)"
+# (the look written where the login screen's programs read it: its own
+# folder, not the greeter user's home, which Arch's is /)
+grep -q "^accent" "$XDG_RUNTIME_DIR/cabgreet/config/cabby/look" 2>/dev/null || fail "the look written in cabgreet's own folder ($(ls -R "$XDG_RUNTIME_DIR/cabgreet" 2>&1 | head -20))"
 echo "ok   cabgreet start: Cabpatch, cabbar's login bar, and the card with the keys ($(msg layers | tr '\n' ';'))"
 sleep 1
 [ -n "$SHOTS" ] && command -v grim >/dev/null && grim "$SHOTS/screen.png" 2>/dev/null || true

@@ -120,6 +120,20 @@ int main int Argc, str Argv[] {
 		if !shell.has "XDG_RUNTIME_DIR" {
 			shell.set "XDG_RUNTIME_DIR", Runtime
 		}
+		// (folders of its own for what Cabpatch and cabbar write: the look,
+		// cabbar's cache. Arch's greeter user has / for its home, which it
+		// can't write: the look wasn't written, and the cards were light,
+		// and cabbar didn't start)
+		list str Kinds = {"CONFIG", "CACHE", "DATA", "STATE"}
+		for Kind in Kinds {
+			str Own = Folder + "/" + Kind.lower
+			if !directories.exists(Own) {
+				directories.make Own else {
+					continue
+				}
+			}
+			shell.set "XDG_" + Kind + "_HOME", Own
+		}
 		// (what Cabpatch, cabbar and the card say: greeter.log, where it's
 		// kept, the one before as greeter.log.old)
 		str Log = greeter_log Folder
